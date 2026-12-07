@@ -1,7 +1,7 @@
 {
   "id": "byterover-memory",
   "name": "ByteRover Memory",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "apiVersion": 1,
   "description": "Cross-agent ByteRover (brv) memory bridge and visual control console for Ekko Studio with strict per-user/profile isolation, dual Studio/custom model config, and live audit/daemon logs.",
   "i18n": {

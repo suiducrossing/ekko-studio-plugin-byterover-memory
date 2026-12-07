@@ -30,7 +30,10 @@ const MESSAGES = {
     hermesNativeOff: '当前 Profile（{profile}）未启用 Hermes 原生 ByteRover，可自由勾选 hermes 由本插件统一沉淀。',
     pickWorkspace: '选择工作区目录',
     brvMissingBanner: '未检测到 brv CLI 可执行文件。请先在服务端运行 npm install -g byterover-cli 并在工作区执行 brv init。',
-    testConn: '测试连通性',
+    testConn: '测试真实对话连通性',
+    daemonAlertTitle: 'BRV 后台异步任务近期连续报错（{count} 次）',
+    viewDaemonLogsBtn: '查看 BRV 运行日志',
+    openModelTabBtn: '检查模型配置',
     recallTitle: '查询召回质量 (brv query-log)',
     loadRecall: '刷新召回统计',
     customAgentPlaceholder: '添加自定义 Agent ID...',
@@ -129,7 +132,10 @@ const MESSAGES = {
     hermesNativeOff: 'Hermes native ByteRover is not enabled on "{profile}"; feel free to check "hermes" for plugin-managed auto-curation.',
     pickWorkspace: 'Pick Workspace',
     brvMissingBanner: 'brv CLI was not detected on this server. Install with `npm install -g byterover-cli` and run `brv init` in your workspace.',
-    testConn: 'Test Connection',
+    testConn: 'Test Real Chat',
+    daemonAlertTitle: 'BRV background tasks failed recently ({count} consecutive errors)',
+    viewDaemonLogsBtn: 'Open BRV Logs',
+    openModelTabBtn: 'Check Model Config',
     recallTitle: 'Query Recall Metrics (brv query-log)',
     loadRecall: 'Load Recall Metrics',
     customAgentPlaceholder: 'Add custom agent ID...',
@@ -1165,8 +1171,14 @@ export async function mount(root, ctx) {
                   mode: draft.mode,
                   baseUrl: draft.mode === 'studio_gateway' ? draft.studioBaseUrl : draft.customBaseUrl,
                   ...(draft.mode === 'studio_gateway'
-                    ? (draft.studioApiKey ? { apiKey: draft.studioApiKey } : {})
-                    : (draft.customApiKey ? { apiKey: draft.customApiKey } : {})),
+                    ? {
+                        ...(draft.studioApiKey ? { apiKey: draft.studioApiKey } : {}),
+                        ...(draft.studioModelRef ? { studioModelRef: draft.studioModelRef } : {}),
+                      }
+                    : {
+                        ...(draft.customApiKey ? { apiKey: draft.customApiKey } : {}),
+                        ...(draft.customModel.trim() ? { model: draft.customModel.trim() } : {}),
+                      }),
                 }
                 const res = await ctx.rpc.call('test-model-connection', payload)
                 state.testConnResult = res
@@ -1459,6 +1471,21 @@ export async function mount(root, ctx) {
       )
       container.append(onboardCard)
       return
+    }
+
+    if (ov.daemonAlert?.hasError) {
+      container.append(
+        el('div', { className: 'brv-card', style: 'border-left:4px solid var(--error,#f87171);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;' }, [
+          el('div', { style: 'max-width:760px;' }, [
+            el('div', { style: 'font-weight:600;color:var(--error,#f87171);margin-bottom:4px;', text: t.daemonAlertTitle.replace('{count}', String(ov.daemonAlert.recentErrorCount)) }),
+            el('div', { className: 'brv-mono brv-muted', text: `${ov.daemonAlert.lastErrorAt ? `[${ov.daemonAlert.lastErrorAt}] ` : ''}${ov.daemonAlert.lastError}` }),
+          ]),
+          el('div', { className: 'brv-actions' }, [
+            el('button', { className: 'brv-btn brv-btn-sm', text: t.viewDaemonLogsBtn, onClick: () => { state.daemonLevel = 'error'; switchTab('daemon') } }),
+            el('button', { className: 'brv-btn brv-btn-primary brv-btn-sm', text: t.openModelTabBtn, onClick: () => switchTab('model') }),
+          ]),
+        ]),
+      )
     }
 
     if (ov.workspaceStatus && !ov.workspaceStatus.initialized) {

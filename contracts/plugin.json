@@ -280,6 +280,18 @@
           "required": ["alive", "pid", "port", "version", "startedAt", "heartbeatAt"],
           "additionalProperties": false
         },
+        "daemonAlert": {
+          "type": "object",
+          "description": "BRV 守护进程最新日志中的连续异步任务报错告警。",
+          "properties": {
+            "hasError": { "type": "boolean", "description": "最新任务记录是否存在未恢复的 task:error。" },
+            "recentErrorCount": { "type": "integer", "description": "尾部连续报错任务数。", "minimum": 0 },
+            "lastError": { "type": "string", "description": "最近一条守护进程报错内容。", "maxLength": 500 },
+            "lastErrorAt": { "type": "string", "description": "最近一次报错时间戳文本。", "maxLength": 100 }
+          },
+          "required": ["hasError", "recentErrorCount", "lastError", "lastErrorAt"],
+          "additionalProperties": false
+        },
         "queue": {
           "type": "object",
           "description": "当前工作区的异步沉淀队列状态。",
@@ -385,7 +397,7 @@
           "additionalProperties": false
         }
       },
-      "required": ["authorized", "matchedBy", "userId", "profile", "brvCli", "workspacePath", "workspaceStatus", "discoveredWorkspaces", "existingUserRules", "availableAgents", "hermesNative", "allowWrite", "daemon", "queue", "dream", "contextTree", "controls", "autoStats", "modelInfo", "auditSummary"],
+      "required": ["authorized", "matchedBy", "userId", "profile", "brvCli", "workspacePath", "workspaceStatus", "discoveredWorkspaces", "existingUserRules", "availableAgents", "hermesNative", "allowWrite", "daemon", "daemonAlert", "queue", "dream", "contextTree", "controls", "autoStats", "modelInfo", "auditSummary"],
       "additionalProperties": false
     },
     "auditQueryInput": {
@@ -700,25 +712,40 @@
     },
     "testConnectionInput": {
       "type": "object",
-      "description": "测试模型网关或自定义 OpenAI 兼容端点连通性的参数。",
+      "description": "向目标模型发送真实短对话请求以验证端到端连通性的参数。",
       "properties": {
         "mode": { "type": "string", "description": "目标模式。", "enum": ["studio_gateway", "custom_openai"] },
         "baseUrl": { "type": "string", "description": "待测试的 OpenAI 兼容 Base URL。", "maxLength": 500 },
-        "apiKey": { "type": "string", "description": "可选临时 API Key；留空则尝试使用已保存密钥。", "maxLength": 500 }
+        "apiKey": { "type": "string", "description": "可选临时 API Key；留空则尝试使用已保存密钥。", "maxLength": 500 },
+        "model": { "type": "string", "description": "可选目标模型名称（自定义模式或显式模型 ID）。", "maxLength": 300 },
+        "studioModelRef": {
+          "type": "object",
+          "description": "Studio 网关模式下从原生选择器选取的模型引用。",
+          "properties": {
+            "provider": { "type": "string", "description": "提供商。", "minLength": 1, "maxLength": 200 },
+            "model": { "type": "string", "description": "模型。", "minLength": 1, "maxLength": 300 },
+            "profile": { "type": "string", "description": "Profile。", "maxLength": 200 },
+            "apiMode": { "type": "string", "description": "协议模式。", "maxLength": 100 }
+          },
+          "required": ["provider", "model"],
+          "additionalProperties": false
+        }
       },
       "required": ["mode", "baseUrl"],
       "additionalProperties": false
     },
     "testConnectionOutput": {
       "type": "object",
-      "description": "模型端点连通性探测结果。",
+      "description": "模型端点真实推理连通性探测结果。",
       "properties": {
         "ok": { "type": "boolean", "description": "是否连通成功。" },
         "status": { "type": "integer", "description": "HTTP 状态码（网络失败为 0）。", "minimum": 0 },
-        "modelCount": { "type": "integer", "description": "端点返回的可用模型数量。", "minimum": 0 },
-        "message": { "type": "string", "description": "结果摘要或脱敏报错。", "maxLength": 1000 }
+        "modelCount": { "type": "integer", "description": "端点可用或授权模型数量。", "minimum": 0 },
+        "resolvedModel": { "type": "string", "description": "实际发起真实请求时解析使用的模型 ID。", "maxLength": 300 },
+        "latencyMs": { "type": "integer", "description": "请求往返耗时（毫秒）。", "minimum": 0 },
+        "message": { "type": "string", "description": "结果摘要、回复片段或脱敏报错。", "maxLength": 1000 }
       },
-      "required": ["ok", "status", "modelCount", "message"],
+      "required": ["ok", "status", "modelCount", "resolvedModel", "latencyMs", "message"],
       "additionalProperties": false
     },
     "recallSummaryOutput": {
@@ -791,7 +818,7 @@
       "output": "okResult"
     },
     "test-model-connection": {
-      "description": "向 Studio 统一网关或自定义 OpenAI 兼容端点的 /models 发送只读连通性探测。",
+      "description": "向 Studio 统一网关或自定义 OpenAI 兼容端点发送一次真实极短 /chat/completions 对话请求（未选模型时回退探测 /models）。",
       "input": "testConnectionInput",
       "output": "testConnectionOutput"
     },

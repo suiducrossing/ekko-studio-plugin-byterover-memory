@@ -1,6 +1,6 @@
 {
   "name": "studio-plugin-byterover-memory",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "type": "module",
   "private": false,
   "description": "Cross-agent ByteRover (brv) memory bridge and visual control console for Ekko Studio.",

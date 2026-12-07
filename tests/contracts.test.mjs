@@ -109,11 +109,39 @@ async function setupFixture({ mockExec = null, configOverride = null, hostAgents
     brvPaths: { shareDir, configDir },
     studioBaseUrl: 'http://127.0.0.1:8648/api/ekko-studio/models/v1',
     runBrv: mockExec || defaultExec,
-    fetchImpl: async () => ({
-      ok: true,
-      status: 200,
-      async text() { return JSON.stringify({ data: [{ id: 'gpt-4o-mini' }, { id: 'deepseek-chat' }] }) },
-    }),
+    fetchImpl: async (url, init) => {
+      if (String(url).endsWith('/chat/completions')) {
+        const body = JSON.parse(init?.body || '{}')
+        if (body.model === 'api.example.com/hy4-flash' || body.model === 'custom/deepseek-v4-flash' || body.model === 'deepseek-chat') {
+          return {
+            ok: true,
+            status: 200,
+            async text() {
+              return JSON.stringify({ choices: [{ message: { content: 'OK' } }] })
+            },
+          }
+        }
+        return {
+          ok: false,
+          status: 404,
+          async text() {
+            return JSON.stringify({ error: { message: 'Model is not available.' } })
+          },
+        }
+      }
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return JSON.stringify({
+            data: [
+              { id: 'custom/deepseek-v4-flash', owned_by: 'custom:custom', display_name: 'deepseek-v4-flash' },
+              { id: 'api.example.com/hy4-flash', owned_by: 'custom:api.example.com', display_name: 'hy4-flash' },
+            ],
+          })
+        },
+      }
+    },
   })
 
   const mkRun = (userId = 1, profile = 'default') => ({
@@ -256,10 +284,43 @@ test('supports dual Studio gateway and custom OpenAI model switching without lea
     assert.equal(res2.ok, true)
     assert.deepEqual(fx.execCalls[2], ['model', 'switch', 'deepseek-chat', '--format', 'json'])
 
-    // 2b. Connectivity test & Recall summary RPCs
-    const probe = await fx.callRpc('test-model-connection', { mode: 'studio_gateway', baseUrl: 'http://127.0.0.1:8648/api/ekko-studio/models/v1' })
-    assert.equal(probe.ok, true)
-    assert.equal(probe.modelCount, 2)
+    // 2b. Real chat completion probe & Studio owned_by/display_name catalog resolution
+    const probeReal = await fx.callRpc('test-model-connection', {
+      mode: 'studio_gateway',
+      baseUrl: 'http://127.0.0.1:8648/api/ekko-studio/models/v1',
+      studioModelRef: { provider: 'custom:api.example.com', model: 'hy4-flash' },
+    })
+    assert.equal(probeReal.ok, true)
+    assert.equal(probeReal.resolvedModel, 'api.example.com/hy4-flash')
+    assert.match(probeReal.message, /reply="OK"/)
+
+    // Unauthorized model for this AK is rejected before apply & in probe
+    const probeDenied = await fx.callRpc('test-model-connection', {
+      mode: 'studio_gateway',
+      baseUrl: 'http://127.0.0.1:8648/api/ekko-studio/models/v1',
+      studioModelRef: { provider: 'custom:api.example.com', model: 'not-in-ak-model' },
+    })
+    assert.equal(probeDenied.ok, false)
+    assert.match(probeDenied.message, /未在当前 Studio API Key 的授权列表中/)
+
+    await assert.rejects(
+      fx.callRpc('apply-model-config', {
+        mode: 'studio_gateway',
+        studioBaseUrl: 'http://127.0.0.1:8648/api/ekko-studio/models/v1',
+        studioModelRef: { provider: 'custom:api.example.com', model: 'not-in-ak-model' },
+      }),
+      /未在当前 Studio API Key/,
+    )
+
+    // Applying custom:api.example.com + hy4-flash resolves to exact catalog ID api.example.com/hy4-flash
+    const res3 = await fx.callRpc('apply-model-config', {
+      mode: 'studio_gateway',
+      studioBaseUrl: 'http://127.0.0.1:8648/api/ekko-studio/models/v1',
+      studioModelRef: { provider: 'custom:api.example.com', model: 'hy4-flash' },
+      restartAfter: false,
+    })
+    assert.equal(res3.ok, true)
+    assert.equal(fx.execCalls.at(-1).includes('api.example.com/hy4-flash'), true)
 
     const recall = await fx.callRpc('get-recall-summary', null)
     assert.equal(recall.available, true)
