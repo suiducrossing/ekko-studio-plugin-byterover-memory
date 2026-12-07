@@ -1,0 +1,901 @@
+{
+  "schemaVersion": 1,
+  "description": "ByteRover Memory 插件契约：定义跨 Agent 记忆工具、可视化控制 RPC、双模式模型配置、守护进程/Dream 日志、审计日志与分区存储结构。",
+  "models": {
+    "empty": {
+      "type": "null",
+      "description": "无参数请求；前端省略 RPC input 时宿主传入 null。"
+    },
+    "okResult": {
+      "type": "object",
+      "description": "通用成功确认返回。",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "操作完成时为 true。",
+          "enum": [true]
+        },
+        "message": {
+          "type": "string",
+          "description": "可选提示消息。",
+          "maxLength": 2000
+        }
+      },
+      "required": ["ok"],
+      "additionalProperties": false
+    },
+    "modelRef": {
+      "type": "object",
+      "description": "Studio 原生模型选择器返回的模型引用（不含密钥）。",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "description": "提供商 ID。",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "model": {
+          "type": "string",
+          "description": "模型名称或目录 ID。",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "profile": {
+          "type": "string",
+          "description": "所属 Studio Profile。",
+          "maxLength": 200
+        },
+        "apiMode": {
+          "type": "string",
+          "description": "可选协议模式。",
+          "maxLength": 100
+        }
+      },
+      "required": ["provider", "model"],
+      "additionalProperties": false
+    },
+    "runtimeControls": {
+      "type": "object",
+      "description": "按 (userId, profile) 隔离的后台自动沉淀实时控制参数。",
+      "properties": {
+        "autoCurate": {
+          "type": "boolean",
+          "description": "是否开启后台自动沉淀（可实时暂停/恢复）。"
+        },
+        "autoCurateAgents": {
+          "type": "array",
+          "description": "允许自动沉淀的 Agent 列表。",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "description": "Agent 标识（如 antigravity、codex、hermes）。",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "minUserChars": {
+          "type": "integer",
+          "description": "触发自动沉淀的最小用户字数。",
+          "minimum": 1,
+          "maximum": 500
+        }
+      },
+      "required": ["autoCurate", "autoCurateAgents", "minUserChars"],
+      "additionalProperties": false
+    },
+    "gatewayPrefsStorage": {
+      "type": "object",
+      "description": "持久化在后端状态中的模型网关偏好（含可选 Studio API Key，严禁直接返回前端）。",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "description": "当前偏好的模型配置模式：studio_gateway 或 custom_openai。",
+          "enum": ["studio_gateway", "custom_openai"]
+        },
+        "studioBaseUrl": {
+          "type": "string",
+          "description": "Studio 统一模型网关基础 URL。",
+          "maxLength": 500
+        },
+        "studioApiKey": {
+          "type": "string",
+          "description": "后端私有保存的 Studio Model API Key（不回传前端）。",
+          "maxLength": 500
+        },
+        "studioModelRef": {
+          "type": "object",
+          "description": "已选中的 Studio 模型引用。",
+          "properties": {
+            "provider": { "type": "string", "description": "提供商 ID。", "minLength": 1, "maxLength": 200 },
+            "model": { "type": "string", "description": "模型名称或目录 ID。", "minLength": 1, "maxLength": 300 },
+            "profile": { "type": "string", "description": "Profile 名称。", "maxLength": 200 },
+            "apiMode": { "type": "string", "description": "协议模式。", "maxLength": 100 }
+          },
+          "required": ["provider", "model"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["mode", "studioBaseUrl"],
+      "additionalProperties": false
+    },
+    "auditLogEntry": {
+      "type": "object",
+      "description": "单条持久化写入、跳过、工具调用或报错审计记录。",
+      "properties": {
+        "id": { "type": "string", "description": "记录唯一 ID。", "minLength": 1, "maxLength": 100 },
+        "timestamp": { "type": "integer", "description": "Unix 毫秒时间戳。", "minimum": 0 },
+        "category": {
+          "type": "string",
+          "description": "事件分类。",
+          "enum": ["auto_curate", "tool", "control", "model"]
+        },
+        "action": { "type": "string", "description": "具体动作名称。", "minLength": 1, "maxLength": 100 },
+        "status": {
+          "type": "string",
+          "description": "执行结果状态。",
+          "enum": ["ok", "skipped", "error"]
+        },
+        "agent": { "type": "string", "description": "关联的 Agent 名称。", "maxLength": 64 },
+        "durationMs": { "type": "integer", "description": "耗时（毫秒）。", "minimum": 0 },
+        "summary": { "type": "string", "description": "简要内容或原因说明。", "maxLength": 1200 },
+        "error": { "type": "string", "description": "若失败，完整报错信息。", "maxLength": 2000 }
+      },
+      "required": ["id", "timestamp", "category", "action", "status", "summary"],
+      "additionalProperties": false
+    },
+    "auditLogList": {
+      "type": "object",
+      "description": "持久化在后端状态中的审计日志集合。",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "description": "按时间倒序排列的最近 200 条记录。",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "description": "单条审计记录。",
+            "properties": {
+              "id": { "type": "string", "description": "记录 ID。", "minLength": 1, "maxLength": 100 },
+              "timestamp": { "type": "integer", "description": "时间戳。", "minimum": 0 },
+              "category": { "type": "string", "description": "分类。", "enum": ["auto_curate", "tool", "control", "model"] },
+              "action": { "type": "string", "description": "动作。", "minLength": 1, "maxLength": 100 },
+              "status": { "type": "string", "description": "状态。", "enum": ["ok", "skipped", "error"] },
+              "agent": { "type": "string", "description": "Agent。", "maxLength": 64 },
+              "durationMs": { "type": "integer", "description": "耗时。", "minimum": 0 },
+              "summary": { "type": "string", "description": "摘要。", "maxLength": 1200 },
+              "error": { "type": "string", "description": "报错。", "maxLength": 2000 }
+            },
+            "required": ["id", "timestamp", "category", "action", "status", "summary"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["entries"],
+      "additionalProperties": false
+    },
+    "overviewOutput": {
+      "type": "object",
+      "description": "前端控制台主总览快照（严格隔离当前调用者的 workspace）。",
+      "properties": {
+        "authorized": { "type": "boolean", "description": "当前账号/Profile 是否在白名单或自动匹配规则中。" },
+        "matchedBy": { "type": "string", "description": "规则命中来源（explicit_rule / auto_hermes_profile / 空串）。", "maxLength": 40 },
+        "userId": { "type": "integer", "description": "当前认证账号 ID。", "minimum": 0 },
+        "profile": { "type": "string", "description": "当前认证 Profile。", "maxLength": 100 },
+        "brvCli": {
+          "type": "object",
+          "description": "本机 brv CLI 可用性探测结果。",
+          "properties": {
+            "available": { "type": "boolean", "description": "本机是否已安装 brv 可执行文件。" },
+            "resolvedPath": { "type": "string", "description": "解析到的 brv 路径。", "maxLength": 1024 }
+          },
+          "required": ["available", "resolvedPath"],
+          "additionalProperties": false
+        },
+        "workspacePath": { "type": "string", "description": "当前隔离工作区绝对路径。", "maxLength": 1024 },
+        "workspaceStatus": {
+          "type": "object",
+          "description": "当前工作区目录与 .brv 初始化状态。",
+          "properties": {
+            "exists": { "type": "boolean", "description": "工作区目录是否存在。" },
+            "initialized": { "type": "boolean", "description": ".brv 目录是否已初始化。" }
+          },
+          "required": ["exists", "initialized"],
+          "additionalProperties": false
+        },
+        "discoveredWorkspaces": {
+          "type": "array",
+          "description": "自动探测到的 Hermes Profile 默认目录及 brv registry.json 中的候选工作区。",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "description": "候选工作区信息。",
+            "properties": {
+              "path": { "type": "string", "description": "绝对目录路径。", "maxLength": 1024 },
+              "source": { "type": "string", "description": "发现来源。", "enum": ["hermes_profile", "brv_registry"] },
+              "exists": { "type": "boolean", "description": "目录是否存在。" },
+              "initialized": { "type": "boolean", "description": ".brv 是否已初始化。" },
+              "recommended": { "type": "boolean", "description": "是否为当前 Profile 推荐目录。" }
+            },
+            "required": ["path", "source", "exists", "initialized", "recommended"],
+            "additionalProperties": false
+          }
+        },
+        "existingUserRules": {
+          "type": "array",
+          "description": "当前调用者 userId 已配置的 allowedRules（严格按 userId 过滤，用于在引导页安全合并，避免覆盖已有 Profile 规则）。",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "description": "单条属于当前 userId 的已有规则。",
+            "properties": {
+              "userId": { "type": "integer", "description": "账号 ID。", "minimum": 1 },
+              "profile": { "type": "string", "description": "Profile 名称。", "minLength": 1, "maxLength": 100 },
+              "workspacePath": { "type": "string", "description": "工作区绝对路径。", "minLength": 1, "maxLength": 1024 },
+              "allowWrite": { "type": "boolean", "description": "是否允许写入。" }
+            },
+            "required": ["userId", "profile", "workspacePath", "allowWrite"],
+            "additionalProperties": false
+          }
+        },
+        "availableAgents": {
+          "type": "array",
+          "description": "从 Ekko Studio 宿主动态拉取的已注册 Agent 列表。",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "description": "单个 Studio Agent 描述。",
+            "properties": {
+              "id": { "type": "string", "description": "Agent 标识。", "minLength": 1, "maxLength": 80 },
+              "name": { "type": "string", "description": "展示名称。", "maxLength": 80 },
+              "installed": { "type": "boolean", "description": "本机是否已安装/就绪。" },
+              "source": { "type": "string", "description": "来源（studio/plugin/builtin/configured）。", "maxLength": 40 }
+            },
+            "required": ["id", "name", "installed", "source"],
+            "additionalProperties": false
+          }
+        },
+        "hermesNative": {
+          "type": "object",
+          "description": "当前 Profile 的 Hermes config.yaml 原生 ByteRover 检测结果。",
+          "properties": {
+            "enabled": { "type": "boolean", "description": "是否启用了 memory.provider: byterover。" },
+            "autoExtract": { "type": "boolean", "description": "原生 auto_extract 是否为 true。" },
+            "configPath": { "type": "string", "description": "检测的 config.yaml 路径。", "maxLength": 1024 }
+          },
+          "required": ["enabled", "autoExtract", "configPath"],
+          "additionalProperties": false
+        },
+        "allowWrite": { "type": "boolean", "description": "当前 Profile 是否拥有写入权限。" },
+        "daemon": {
+          "type": "object",
+          "description": "BRV 本地守护进程运行状态。",
+          "properties": {
+            "alive": { "type": "boolean", "description": "根据心跳与 PID 判断进程是否活跃。" },
+            "pid": { "type": "integer", "description": "守护进程 PID，离线时为 0。", "minimum": 0 },
+            "port": { "type": "integer", "description": "监听端口，离线时为 0。", "minimum": 0 },
+            "version": { "type": "string", "description": "BRV CLI 版本号。", "maxLength": 64 },
+            "startedAt": { "type": "integer", "description": "启动时间（Unix 毫秒）。", "minimum": 0 },
+            "heartbeatAt": { "type": "integer", "description": "最近心跳时间（Unix 毫秒）。", "minimum": 0 }
+          },
+          "required": ["alive", "pid", "port", "version", "startedAt", "heartbeatAt"],
+          "additionalProperties": false
+        },
+        "queue": {
+          "type": "object",
+          "description": "当前工作区的异步沉淀队列状态。",
+          "properties": {
+            "pending": { "type": "integer", "description": "待处理数。", "minimum": 0 },
+            "processing": { "type": "boolean", "description": "是否正在处理。" },
+            "processed": { "type": "integer", "description": "累计已处理数。", "minimum": 0 },
+            "failed": { "type": "integer", "description": "累计失败数。", "minimum": 0 }
+          },
+          "required": ["pending", "processing", "processed", "failed"],
+          "additionalProperties": false
+        },
+        "dream": {
+          "type": "object",
+          "description": "Dream 后台记忆整理状态。",
+          "properties": {
+            "curationsSinceDream": { "type": "integer", "description": "自上次 Dream 整理以来的新沉淀数。", "minimum": 0 },
+            "lastDreamAt": { "type": "string", "description": "上次 Dream 完成时间 ISO 字符串。", "maxLength": 100 },
+            "lastDreamLogId": { "type": "string", "description": "最近一次 Dream 日志 ID。", "maxLength": 100 },
+            "staleSummaryCount": { "type": "integer", "description": "待刷新摘要的文件数。", "minimum": 0 }
+          },
+          "required": ["curationsSinceDream", "lastDreamAt", "lastDreamLogId", "staleSummaryCount"],
+          "additionalProperties": false
+        },
+        "contextTree": {
+          "type": "object",
+          "description": "记忆树文件统计。",
+          "properties": {
+            "totalFiles": { "type": "integer", "description": "Markdown 记忆文件总数。", "minimum": 0 }
+          },
+          "required": ["totalFiles"],
+          "additionalProperties": false
+        },
+        "controls": {
+          "type": "object",
+          "description": "当前生效的后台自动沉淀控制参数。",
+          "properties": {
+            "autoCurate": { "type": "boolean", "description": "是否启用后台自动沉淀。" },
+            "autoCurateAgents": {
+              "type": "array",
+              "description": "启用自动沉淀的 Agent 列表。",
+              "maxItems": 20,
+              "items": { "type": "string", "description": "Agent 名称。", "minLength": 1, "maxLength": 64 }
+            },
+            "minUserChars": { "type": "integer", "description": "最小触发字数。", "minimum": 1, "maximum": 500 }
+          },
+          "required": ["autoCurate", "autoCurateAgents", "minUserChars"],
+          "additionalProperties": false
+        },
+        "autoStats": {
+          "type": "object",
+          "description": "本次运行期间自动沉淀计数。",
+          "properties": {
+            "queuedCount": { "type": "integer", "description": "成功入队数。", "minimum": 0 },
+            "skippedCount": { "type": "integer", "description": "规则跳过数。", "minimum": 0 },
+            "failedCount": { "type": "integer", "description": "派发失败数。", "minimum": 0 },
+            "lastQueuedAt": { "type": "string", "description": "最近一次入队时间。", "maxLength": 100 },
+            "lastAgent": { "type": "string", "description": "最近一次触发的 Agent。", "maxLength": 64 }
+          },
+          "required": ["queuedCount", "skippedCount", "failedCount", "lastQueuedAt", "lastAgent"],
+          "additionalProperties": false
+        },
+        "modelInfo": {
+          "type": "object",
+          "description": "当前 BRV 生效的提供商、模型与双模式配置摘要（绝不包含 API Key）。",
+          "properties": {
+            "activeProvider": { "type": "string", "description": "当前激活提供商 ID。", "maxLength": 100 },
+            "activeModel": { "type": "string", "description": "当前激活模型名。", "maxLength": 300 },
+            "baseUrl": { "type": "string", "description": "当前 OpenAI 兼容端点 URL。", "maxLength": 500 },
+            "recentModels": {
+              "type": "array",
+              "description": "最近使用过的模型快捷列表。",
+              "maxItems": 50,
+              "items": { "type": "string", "description": "模型名。", "maxLength": 300 }
+            },
+            "mode": { "type": "string", "description": "当前界面选择的模型模式。", "enum": ["studio_gateway", "custom_openai"] },
+            "studioBaseUrl": { "type": "string", "description": "Studio 统一模型网关 URL。", "maxLength": 500 },
+            "hasStudioApiKey": { "type": "boolean", "description": "后端是否已保存 Studio Model API Key。" },
+            "studioModelRef": {
+              "type": "object",
+              "description": "当前记录的 Studio 模型引用。",
+              "properties": {
+                "provider": { "type": "string", "description": "提供商。", "minLength": 1, "maxLength": 200 },
+                "model": { "type": "string", "description": "模型。", "minLength": 1, "maxLength": 300 },
+                "profile": { "type": "string", "description": "Profile。", "maxLength": 200 },
+                "apiMode": { "type": "string", "description": "协议模式。", "maxLength": 100 }
+              },
+              "required": ["provider", "model"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["activeProvider", "activeModel", "baseUrl", "recentModels", "mode", "studioBaseUrl", "hasStudioApiKey"],
+          "additionalProperties": false
+        },
+        "auditSummary": {
+          "type": "object",
+          "description": "持久化审计日志统计。",
+          "properties": {
+            "total": { "type": "integer", "description": "日志总数。", "minimum": 0 },
+            "errors": { "type": "integer", "description": "报错数。", "minimum": 0 }
+          },
+          "required": ["total", "errors"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["authorized", "matchedBy", "userId", "profile", "brvCli", "workspacePath", "workspaceStatus", "discoveredWorkspaces", "existingUserRules", "availableAgents", "hermesNative", "allowWrite", "daemon", "queue", "dream", "contextTree", "controls", "autoStats", "modelInfo", "auditSummary"],
+      "additionalProperties": false
+    },
+    "auditQueryInput": {
+      "type": "object",
+      "description": "查询持久化审计日志的筛选参数。",
+      "properties": {
+        "category": { "type": "string", "description": "按分类筛选。", "enum": ["all", "auto_curate", "tool", "control", "model"] },
+        "status": { "type": "string", "description": "按状态筛选。", "enum": ["all", "ok", "skipped", "error"] },
+        "query": { "type": "string", "description": "关键字模糊筛选。", "maxLength": 200 },
+        "limit": { "type": "integer", "description": "返回最大条数。", "minimum": 1, "maximum": 200 }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "daemonLogsInput": {
+      "type": "object",
+      "description": "读取 BRV 守护进程与 Dream 日志的参数。",
+      "properties": {
+        "file": { "type": "string", "description": "可选指定日志文件名（不传则读最新日志）。", "maxLength": 200 },
+        "level": { "type": "string", "description": "日志行过滤类型。", "enum": ["all", "error", "warn", "task"] },
+        "query": { "type": "string", "description": "关键字筛选。", "maxLength": 200 },
+        "limit": { "type": "integer", "description": "返回尾部最大行数。", "minimum": 20, "maximum": 1000 }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "daemonLogsOutput": {
+      "type": "object",
+      "description": "BRV 守护进程日志文件与 Dream 整理记录输出。",
+      "properties": {
+        "files": {
+          "type": "array",
+          "description": "可用的守护进程日志文件列表（按最新排序）。",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "description": "单个日志文件信息。",
+            "properties": {
+              "name": { "type": "string", "description": "文件名。", "minLength": 1, "maxLength": 200 },
+              "size": { "type": "integer", "description": "文件字节数。", "minimum": 0 },
+              "mtimeMs": { "type": "integer", "description": "最后修改时间。", "minimum": 0 }
+            },
+            "required": ["name", "size", "mtimeMs"],
+            "additionalProperties": false
+          }
+        },
+        "activeFile": { "type": "string", "description": "当前读取的日志文件名。", "maxLength": 200 },
+        "lines": {
+          "type": "array",
+          "description": "过滤后的日志行。",
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "description": "解析后的单条日志行。",
+            "properties": {
+              "level": { "type": "string", "description": "推断级别。", "enum": ["info", "warn", "error", "task"] },
+              "text": { "type": "string", "description": "原始日志行内容。", "maxLength": 4000 }
+            },
+            "required": ["level", "text"],
+            "additionalProperties": false
+          }
+        },
+        "dreamLogs": {
+          "type": "array",
+          "description": "最近 15 条 Dream 记忆整理记录摘要。",
+          "maxItems": 15,
+          "items": {
+            "type": "object",
+            "description": "单次 Dream 整理记录。",
+            "properties": {
+              "id": { "type": "string", "description": "Dream 日志 ID。", "maxLength": 100 },
+              "mtimeMs": { "type": "integer", "description": "修改时间戳。", "minimum": 0 },
+              "size": { "type": "integer", "description": "字节大小。", "minimum": 0 },
+              "summary": { "type": "string", "description": "整理摘要或状态。", "maxLength": 1000 }
+            },
+            "required": ["id", "mtimeMs", "size", "summary"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["files", "activeFile", "lines", "dreamLogs"],
+      "additionalProperties": false
+    },
+    "applyModelInput": {
+      "type": "object",
+      "description": "将 Studio 统一网关模型或自定义 OpenAI 兼容模型应用到 BRV 的请求参数。",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "description": "目标模式：studio_gateway（走 Studio 网关）或 custom_openai（自定义/直连端点）。",
+          "enum": ["studio_gateway", "custom_openai"]
+        },
+        "studioBaseUrl": { "type": "string", "description": "Studio 统一模型网关 URL。", "maxLength": 500 },
+        "studioApiKey": { "type": "string", "description": "可选更新的 Studio Model API Key；留空则沿用已保存密钥。", "maxLength": 500 },
+        "clearStudioApiKey": { "type": "boolean", "description": "显式清除已保存的 Studio Model API Key。" },
+        "studioModelRef": {
+          "type": "object",
+          "description": "从 Studio 原生选择器选取的模型引用。",
+          "properties": {
+            "provider": { "type": "string", "description": "提供商。", "minLength": 1, "maxLength": 200 },
+            "model": { "type": "string", "description": "模型。", "minLength": 1, "maxLength": 300 },
+            "profile": { "type": "string", "description": "Profile。", "maxLength": 200 },
+            "apiMode": { "type": "string", "description": "协议模式。", "maxLength": 100 }
+          },
+          "required": ["provider", "model"],
+          "additionalProperties": false
+        },
+        "customBaseUrl": { "type": "string", "description": "自定义 OpenAI 兼容 Base URL。", "maxLength": 500 },
+        "customApiKey": { "type": "string", "description": "可选自定义端点 API Key；仅切模型时可省略。", "maxLength": 500 },
+        "customModel": { "type": "string", "description": "自定义端点下的目标模型名。", "maxLength": 300 },
+        "restartAfter": { "type": "boolean", "description": "配置完成后是否顺带执行 brv restart 使守护进程立刻生效。" }
+      },
+      "required": ["mode"],
+      "additionalProperties": false
+    },
+    "brvSettingsOutput": {
+      "type": "object",
+      "description": "BRV 引擎设置项列表。",
+      "properties": {
+        "items": {
+          "type": "array",
+          "description": "BRV settings 条目。",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "description": "单条 BRV 设置项。",
+            "properties": {
+              "key": { "type": "string", "description": "设置键名。", "minLength": 1, "maxLength": 100 },
+              "current": { "type": "string", "description": "当前值的字符串表示。", "maxLength": 200 },
+              "defaultVal": { "type": "string", "description": "默认值的字符串表示。", "maxLength": 200 },
+              "type": { "type": "string", "description": "类型（integer/boolean/string）。", "maxLength": 40 },
+              "description": { "type": "string", "description": "参数说明。", "maxLength": 500 },
+              "restartRequired": { "type": "boolean", "description": "修改后是否需要重启 BRV。" }
+            },
+            "required": ["key", "current", "defaultVal", "type", "description", "restartRequired"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["items"],
+      "additionalProperties": false
+    },
+    "updateBrvSettingInput": {
+      "type": "object",
+      "description": "修改单条 BRV 引擎设置参数的请求。",
+      "properties": {
+        "key": { "type": "string", "description": "允许修改的 BRV 设置键名。", "minLength": 1, "maxLength": 100 },
+        "value": { "type": "string", "description": "新的设置值。", "minLength": 1, "maxLength": 100 }
+      },
+      "required": ["key", "value"],
+      "additionalProperties": false
+    },
+    "memoryListInput": {
+      "type": "object",
+      "description": "列出最近修改记忆文件的参数。",
+      "properties": {
+        "query": { "type": "string", "description": "按相对路径关键字过滤。", "maxLength": 200 },
+        "limit": { "type": "integer", "description": "返回最大文件数。", "minimum": 1, "maximum": 300 }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "memoryListOutput": {
+      "type": "object",
+      "description": "记忆文件列表输出。",
+      "properties": {
+        "total": { "type": "integer", "description": "匹配文件总数。", "minimum": 0 },
+        "files": {
+          "type": "array",
+          "description": "按修改时间倒序排列的记忆文件。",
+          "maxItems": 300,
+          "items": {
+            "type": "object",
+            "description": "单个记忆文件元数据。",
+            "properties": {
+              "path": { "type": "string", "description": "相对 .brv/context-tree 的路径。", "minLength": 1, "maxLength": 500 },
+              "size": { "type": "integer", "description": "字节数。", "minimum": 0 },
+              "mtimeMs": { "type": "integer", "description": "最后修改时间。", "minimum": 0 }
+            },
+            "required": ["path", "size", "mtimeMs"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["total", "files"],
+      "additionalProperties": false
+    },
+    "memoryReadInput": {
+      "type": "object",
+      "description": "读取单个记忆文件内容的请求。",
+      "properties": {
+        "path": { "type": "string", "description": "相对 .brv/context-tree 的路径。", "minLength": 1, "maxLength": 1024 }
+      },
+      "required": ["path"],
+      "additionalProperties": false
+    },
+    "memoryReadOutput": {
+      "type": "object",
+      "description": "单个记忆文件内容输出。",
+      "properties": {
+        "path": { "type": "string", "description": "规范化相对路径。", "minLength": 1, "maxLength": 1024 },
+        "content": { "type": "string", "description": "文件内容（最多返回前 25000 字符）。", "maxLength": 26000 },
+        "totalCharacters": { "type": "integer", "description": "文件总字符数。", "minimum": 0 },
+        "truncated": { "type": "boolean", "description": "是否被截断。" }
+      },
+      "required": ["path", "content", "totalCharacters", "truncated"],
+      "additionalProperties": false
+    },
+    "quickSearchInput": {
+      "type": "object",
+      "description": "控制台快速 BM25 检索参数。",
+      "properties": {
+        "query": { "type": "string", "description": "搜索关键字。", "minLength": 1, "maxLength": 1000 },
+        "limit": { "type": "integer", "description": "返回最大条数。", "minimum": 1, "maximum": 50 },
+        "scope": { "type": "string", "description": "可选目录前缀。", "maxLength": 200 }
+      },
+      "required": ["query"],
+      "additionalProperties": false
+    },
+    "quickSearchOutput": {
+      "type": "object",
+      "description": "BM25 检索结果输出。",
+      "properties": {
+        "totalFound": { "type": "integer", "description": "命中总数。", "minimum": 0 },
+        "results": {
+          "type": "array",
+          "description": "命中条目列表。",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "description": "单条命中结果。",
+            "properties": {
+              "path": { "type": "string", "description": "文件路径。", "maxLength": 500 },
+              "score": { "type": "string", "description": "相关度分数文本。", "maxLength": 64 },
+              "excerpt": { "type": "string", "description": "摘要片段。", "maxLength": 1000 }
+            },
+            "required": ["path", "score", "excerpt"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["totalFound", "results"],
+      "additionalProperties": false
+    },
+    "manualCurateInput": {
+      "type": "object",
+      "description": "在控制台手动写入一条记忆的请求参数。",
+      "properties": {
+        "content": { "type": "string", "description": "要写入 ByteRover 的自包含知识正文。", "minLength": 1, "maxLength": 16000 },
+        "detach": { "type": "boolean", "description": "是否后台异步入队（默认 true）。" }
+      },
+      "required": ["content"],
+      "additionalProperties": false
+    },
+    "toolSearchInput": {
+      "type": "object",
+      "description": "brv_search MCP 工具入参。",
+      "properties": {
+        "query": { "type": "string", "description": "搜索关键词或短语。", "minLength": 1, "maxLength": 1000 },
+        "limit": { "type": "integer", "description": "最大返回条数。", "minimum": 1, "maximum": 50 },
+        "scope": { "type": "string", "description": "上下文树内可选路径前缀。", "maxLength": 200 }
+      },
+      "required": ["query"],
+      "additionalProperties": false
+    },
+    "toolReadInput": {
+      "type": "object",
+      "description": "brv_read MCP 工具入参。",
+      "properties": {
+        "path": { "type": "string", "description": "相对 .brv/context-tree 的文件路径。", "minLength": 1, "maxLength": 1024 },
+        "offset": { "type": "integer", "description": "起始字符偏移。", "minimum": 0 },
+        "max_chars": { "type": "integer", "description": "最大返回字符数。", "minimum": 1, "maximum": 25000 }
+      },
+      "required": ["path"],
+      "additionalProperties": false
+    },
+    "toolQueryInput": {
+      "type": "object",
+      "description": "brv_query MCP 工具入参。",
+      "properties": {
+        "query": { "type": "string", "description": "自然语言检索问题。", "minLength": 1, "maxLength": 5000 }
+      },
+      "required": ["query"],
+      "additionalProperties": false
+    },
+    "toolCurateInput": {
+      "type": "object",
+      "description": "brv_curate MCP 工具入参。",
+      "properties": {
+        "content": { "type": "string", "description": "要沉淀的知识正文。", "minLength": 1, "maxLength": 16000 },
+        "detach": { "type": "boolean", "description": "是否后台异步入队。" }
+      },
+      "required": ["content"],
+      "additionalProperties": false
+    },
+    "toolStatusInput": {
+      "type": "object",
+      "description": "brv_status MCP 工具入参（空对象）。",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "toolGenericOutput": {
+      "type": "object",
+      "description": "MCP 工具统一返回包装。",
+      "properties": {
+        "ok": { "type": "boolean", "description": "是否成功。" },
+        "content": { "type": "string", "description": "可读正文。", "maxLength": 30000 }
+      },
+      "required": ["ok", "content"],
+      "additionalProperties": false
+    },
+    "testConnectionInput": {
+      "type": "object",
+      "description": "测试模型网关或自定义 OpenAI 兼容端点连通性的参数。",
+      "properties": {
+        "mode": { "type": "string", "description": "目标模式。", "enum": ["studio_gateway", "custom_openai"] },
+        "baseUrl": { "type": "string", "description": "待测试的 OpenAI 兼容 Base URL。", "maxLength": 500 },
+        "apiKey": { "type": "string", "description": "可选临时 API Key；留空则尝试使用已保存密钥。", "maxLength": 500 }
+      },
+      "required": ["mode", "baseUrl"],
+      "additionalProperties": false
+    },
+    "testConnectionOutput": {
+      "type": "object",
+      "description": "模型端点连通性探测结果。",
+      "properties": {
+        "ok": { "type": "boolean", "description": "是否连通成功。" },
+        "status": { "type": "integer", "description": "HTTP 状态码（网络失败为 0）。", "minimum": 0 },
+        "modelCount": { "type": "integer", "description": "端点返回的可用模型数量。", "minimum": 0 },
+        "message": { "type": "string", "description": "结果摘要或脱敏报错。", "maxLength": 1000 }
+      },
+      "required": ["ok", "status", "modelCount", "message"],
+      "additionalProperties": false
+    },
+    "recallSummaryOutput": {
+      "type": "object",
+      "description": "BRV 查询召回质量与缓存命中统计（brv query-log summary）。",
+      "properties": {
+        "available": { "type": "boolean", "description": "是否成功读取到统计。" },
+        "completed": { "type": "integer", "description": "成功查询次数。", "minimum": 0 },
+        "errors": { "type": "integer", "description": "失败查询次数。", "minimum": 0 },
+        "cacheHitRate": { "type": "number", "description": "缓存命中率（0-1 或百分比）。", "minimum": 0 },
+        "coverageRate": { "type": "number", "description": "召回覆盖率。", "minimum": 0 },
+        "avgMs": { "type": "number", "description": "平均响应耗时（毫秒）。", "minimum": 0 },
+        "p50Ms": { "type": "number", "description": "P50 响应耗时（毫秒）。", "minimum": 0 },
+        "p95Ms": { "type": "number", "description": "P95 响应耗时（毫秒）。", "minimum": 0 },
+        "topTopics": {
+          "type": "array",
+          "description": "高频检索主题列表。",
+          "maxItems": 20,
+          "items": { "type": "string", "description": "主题名称。", "maxLength": 200 }
+        }
+      },
+      "required": ["available", "completed", "errors", "cacheHitRate", "coverageRate", "avgMs", "p50Ms", "p95Ms", "topTopics"],
+      "additionalProperties": false
+    },
+    "activityEvent": {
+      "type": "object",
+      "description": "后端向插件管理页广播的实时状态更新通知。",
+      "properties": {
+        "reason": { "type": "string", "description": "触发原因。", "minLength": 1, "maxLength": 100 },
+        "timestamp": { "type": "integer", "description": "Unix 毫秒时间戳。", "minimum": 0 }
+      },
+      "required": ["reason", "timestamp"],
+      "additionalProperties": false
+    }
+  },
+  "rpc": {
+    "get-overview": {
+      "description": "获取当前调用者隔离工作区的总览、守护进程状态、队列、模型、自动探测候选目录与动态 Agent 列表。",
+      "input": "empty",
+      "output": "overviewOutput"
+    },
+    "init-workspace": {
+      "description": "在当前授权工作区执行 brv init 一键初始化 .brv 目录。",
+      "input": "empty",
+      "output": "okResult"
+    },
+    "save-controls": {
+      "description": "热更新并持久化当前 Profile 的后台自动沉淀开关、Agent 列表与字数阈值。",
+      "input": "runtimeControls",
+      "output": "okResult"
+    },
+    "get-audit-logs": {
+      "description": "读取当前 Profile 持久化的写入、跳过、工具调用与报错审计日志。",
+      "input": "auditQueryInput",
+      "output": "auditLogList"
+    },
+    "clear-audit-logs": {
+      "description": "清空当前 Profile 的插件审计日志。",
+      "input": "empty",
+      "output": "okResult"
+    },
+    "get-daemon-logs": {
+      "description": "读取 BRV 守护进程日志文件尾部及最近 Dream 整理记录。",
+      "input": "daemonLogsInput",
+      "output": "daemonLogsOutput"
+    },
+    "apply-model-config": {
+      "description": "应用 Studio 统一模型网关或自定义 OpenAI 兼容模型到 BRV，并可选重启守护进程。",
+      "input": "applyModelInput",
+      "output": "okResult"
+    },
+    "test-model-connection": {
+      "description": "向 Studio 统一网关或自定义 OpenAI 兼容端点的 /models 发送只读连通性探测。",
+      "input": "testConnectionInput",
+      "output": "testConnectionOutput"
+    },
+    "get-recall-summary": {
+      "description": "读取当前工作区的 BRV 查询召回质量与缓存命中统计。",
+      "input": "empty",
+      "output": "recallSummaryOutput"
+    },
+    "get-brv-settings": {
+      "description": "读取 BRV 引擎并发与超时设置。",
+      "input": "empty",
+      "output": "brvSettingsOutput"
+    },
+    "update-brv-setting": {
+      "description": "修改单条 BRV 引擎设置项。",
+      "input": "updateBrvSettingInput",
+      "output": "okResult"
+    },
+    "restart-daemon": {
+      "description": "执行 brv restart 重启 BRV 守护进程。",
+      "input": "empty",
+      "output": "okResult"
+    },
+    "run-dream": {
+      "description": "手动触发一次 brv dream 记忆整理。",
+      "input": "empty",
+      "output": "okResult"
+    },
+    "list-memory-files": {
+      "description": "按修改时间倒序列出 .brv/context-tree 中的记忆文件。",
+      "input": "memoryListInput",
+      "output": "memoryListOutput"
+    },
+    "read-memory-file": {
+      "description": "安全只读预览单个 .brv/context-tree 记忆文件。",
+      "input": "memoryReadInput",
+      "output": "memoryReadOutput"
+    },
+    "quick-search": {
+      "description": "在控制台执行零 LLM 消耗的 BM25 快速检索。",
+      "input": "quickSearchInput",
+      "output": "quickSearchOutput"
+    },
+    "manual-curate": {
+      "description": "在控制台手动写入一条 ByteRover 记忆。",
+      "input": "manualCurateInput",
+      "output": "okResult"
+    }
+  },
+  "tools": {
+    "brv_search": {
+      "description": "BM25 关键词快速检索当前 Profile 的 ByteRover 记忆树。",
+      "input": "toolSearchInput",
+      "output": "toolGenericOutput"
+    },
+    "brv_read": {
+      "description": "只读获取记忆树中的单个 Markdown 文件。",
+      "input": "toolReadInput",
+      "output": "toolGenericOutput"
+    },
+    "brv_query": {
+      "description": "针对当前 Profile 的记忆树执行自然语言问答检索。",
+      "input": "toolQueryInput",
+      "output": "toolGenericOutput"
+    },
+    "brv_curate": {
+      "description": "向当前 Profile 的记忆树写入持久化知识记录（需 allowWrite=true）。",
+      "input": "toolCurateInput",
+      "output": "toolGenericOutput"
+    },
+    "brv_status": {
+      "description": "查看当前 Profile 的 BRV CLI、队列与自动沉淀统计。",
+      "input": "toolStatusInput",
+      "output": "toolGenericOutput"
+    }
+  },
+  "commands": {},
+  "actions": {},
+  "events": {
+    "brv.updated": {
+      "description": "当自动沉淀、模型变更、守护进程重启或手动写入发生时通知前端控制台刷新。",
+      "model": "activityEvent",
+      "audience": "caller"
+    }
+  },
+  "storage": {
+    "controls": {
+      "description": "按 (userId, profile) 分区保存的自动沉淀实时覆盖配置。",
+      "model": "runtimeControls",
+      "version": 1,
+      "scope": "namespace('users', String(userId), 'profiles', profile)"
+    },
+    "audit": {
+      "description": "按 (userId, profile) 分区保存的最近 200 条写入、跳过与报错审计日志。",
+      "model": "auditLogList",
+      "version": 1,
+      "scope": "namespace('users', String(userId), 'profiles', profile)"
+    },
+    "gateway": {
+      "description": "插件全局保存的 BRV 模型网关偏好与 Studio Model API Key（不暴露给前端）。",
+      "model": "gatewayPrefsStorage",
+      "version": 1,
+      "scope": "ctx.state.plugin"
+    }
+  },
+  "checkpoints": {}
+}

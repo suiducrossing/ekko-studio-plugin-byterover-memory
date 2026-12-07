@@ -1,0 +1,226 @@
+{
+  "id": "byterover-memory",
+  "name": "ByteRover Memory",
+  "version": "2.2.0",
+  "apiVersion": 1,
+  "description": "Cross-agent ByteRover (brv) memory bridge and visual control console for Ekko Studio with strict per-user/profile isolation, dual Studio/custom model config, and live audit/daemon logs.",
+  "i18n": {
+    "en": {
+      "name": "ByteRover Memory",
+      "description": "Cross-agent ByteRover (brv) memory bridge and visual console with strict per-user/profile isolation, dual Studio/custom model config, and live audit/daemon logs.",
+      "views": {
+        "settings": "ByteRover Memory"
+      }
+    },
+    "zh": {
+      "name": "ByteRover 共享记忆",
+      "description": "面向 Ekko Studio 的跨 Agent ByteRover（brv）记忆桥接与可视化控制台，支持严格账号/Profile 隔离、Studio 与自定义双模型配置、写入审计与守护进程运行日志。",
+      "views": {
+        "settings": "ByteRover 记忆"
+      }
+    },
+    "zh-TW": {
+      "name": "ByteRover 共享記憶",
+      "description": "面向 Ekko Studio 的跨 Agent ByteRover（brv）記憶橋接與視覺化控制台，支援嚴格帳號/Profile 隔離、Studio 與自訂雙模型設定及即時日誌。",
+      "views": {
+        "settings": "ByteRover 記憶"
+      }
+    },
+    "ja": {
+      "name": "ByteRover メモリ",
+      "description": "Ekko Studio 向けのクロスエージェント ByteRover（brv）メモリ連携と管理コンソール。厳格な分離、Studio/カスタムモデル切替、書き込み・稼働ログに対応します。",
+      "views": {
+        "settings": "ByteRover メモリ"
+      }
+    },
+    "ko": {
+      "name": "ByteRover 메모리",
+      "description": "Ekko Studio용 크로스 에이전트 ByteRover(brv) 메모리 브리지 및 관리 콘솔. 계정/프로필 격리, Studio/커스텀 모델 설정, 기록·실행 로그를 제공합니다.",
+      "views": {
+        "settings": "ByteRover 메모리"
+      }
+    },
+    "fr": {
+      "name": "Mémoire ByteRover",
+      "description": "Pont mémoire ByteRover (brv) inter-agents et console visuelle pour Ekko Studio avec isolation stricte, configuration de modèle Studio/personnalisée et journaux en direct.",
+      "views": {
+        "settings": "Mémoire ByteRover"
+      }
+    },
+    "es": {
+      "name": "Memoria ByteRover",
+      "description": "Puente de memoria ByteRover (brv) entre agentes y consola visual para Ekko Studio con aislamiento estricto, configuración de modelo Studio/personalizada y registros en vivo.",
+      "views": {
+        "settings": "Memoria ByteRover"
+      }
+    },
+    "de": {
+      "name": "ByteRover-Speicher",
+      "description": "Agentenübergreifende ByteRover-(brv)-Speicherbrücke und Konsole für Ekko Studio mit strikter Isolation, Studio-/Custom-Modellkonfiguration und Live-Protokollen.",
+      "views": {
+        "settings": "ByteRover-Speicher"
+      }
+    },
+    "pt": {
+      "name": "Memória ByteRover",
+      "description": "Ponte de memória ByteRover (brv) entre agentes e console visual para Ekko Studio com isolamento estrito, configuração de modelo Studio/personalizado e logs ao vivo.",
+      "views": {
+        "settings": "Memória ByteRover"
+      }
+    },
+    "ru": {
+      "name": "Память ByteRover",
+      "description": "Кросс-агентный мост памяти ByteRover (brv) и консоль управления для Ekko Studio со строгой изоляцией, настройкой моделей Studio/Custom и журналами работы.",
+      "views": {
+        "settings": "Память ByteRover"
+      }
+    },
+    "ar": {
+      "name": "ذاكرة ByteRover",
+      "description": "جسر ذاكرة ByteRover (brv) ولوحة تحكم مرئية لـ Ekko Studio مع عزل صارم وإعدادات نماذج Studio/المخصصة وسجلات التشغيل الفورية.",
+      "views": {
+        "settings": "ذاكرة ByteRover"
+      }
+    },
+    "tr": {
+      "name": "ByteRover Belleği",
+      "description": "Ekko Studio için ajanlar arası ByteRover (brv) bellek köprüsü ve görsel kontrol paneli; katı yalıtım, Studio/özel model ayarı ve canlı günlükler içerir.",
+      "views": {
+        "settings": "ByteRover Belleği"
+      }
+    }
+  },
+  "author": {
+    "name": "suiducrossing",
+    "url": "https://github.com/suiducrossing"
+  },
+  "repository": "https://github.com/suiducrossing/ekko-studio-plugin-byterover-memory",
+  "homepage": "https://github.com/suiducrossing/ekko-studio-plugin-byterover-memory#readme",
+  "documentation": "https://github.com/suiducrossing/ekko-studio-plugin-byterover-memory#readme",
+  "issues": "https://github.com/suiducrossing/ekko-studio-plugin-byterover-memory/issues",
+  "changelog": "https://github.com/suiducrossing/ekko-studio-plugin-byterover-memory/releases",
+  "license": "MIT",
+  "keywords": [
+    "ekko-studio",
+    "byterover",
+    "brv",
+    "memory",
+    "knowledge",
+    "cross-agent"
+  ],
+  "icon": "assets/icon.png",
+  "server": "server.mjs",
+  "client": "client.mjs",
+  "permissions": [
+    "ui",
+    "api.read",
+    "tools",
+    "events"
+  ],
+  "views": [
+    {
+      "id": "settings",
+      "title": "ByteRover Memory",
+      "slot": "settings"
+    }
+  ],
+  "navigation": {
+    "settings": [
+      {
+        "viewId": "settings",
+        "icon": "book"
+      }
+    ]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "allowedRules": {
+        "type": "array",
+        "maxItems": 32,
+        "description": "Explicit (userId, profile) access rules mapping each authorized caller to an isolated ByteRover workspace directory.",
+        "items": {
+          "type": "object",
+          "required": [
+            "userId",
+            "profile",
+            "workspacePath"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "userId": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Exact authenticated Studio user ID."
+            },
+            "profile": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Exact authenticated Studio profile name."
+            },
+            "workspacePath": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "description": "Absolute existing directory containing .brv (for example /path/to/your/byterover-workspace)."
+            },
+            "allowWrite": {
+              "type": "boolean",
+              "description": "Allow brv_curate and autoCurate writes for this rule. Defaults to false (read-only)."
+            }
+          }
+        }
+      },
+      "autoCurate": {
+        "type": "boolean",
+        "description": "Automatically curate completed chat turns in background via brv curate --detach for agents listed in autoCurateAgents. Defaults to true."
+      },
+      "autoCurateAgents": {
+        "type": "array",
+        "maxItems": 20,
+        "description": "Agent IDs eligible for automatic turn-end curation (defaults to [\"antigravity\", \"codex\"]).",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "minUserChars": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500,
+        "description": "Minimum user prompt length to trigger auto-curation (defaults to 10)."
+      },
+      "brvPath": {
+        "type": "string",
+        "maxLength": 1024,
+        "description": "Optional absolute path to the brv CLI executable."
+      },
+      "autoMatchHermesProfile": {
+        "type": "boolean",
+        "description": "When true and no explicit allowedRules entry matches, automatically bind the active profile to its Hermes convention directory ($HERMES_HOME/byterover for default or $HERMES_HOME/profiles/<profile>/byterover). Defaults to false for strict multi-user isolation."
+      },
+      "autoMatchUserIds": {
+        "type": "array",
+        "maxItems": 32,
+        "description": "Studio user IDs allowed to use autoMatchHermesProfile (defaults to [1] when omitted for single-user safety).",
+        "items": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "autoMatchAllowWrite": {
+        "type": "boolean",
+        "description": "Whether workspaces matched via autoMatchHermesProfile grant write permissions (brv_curate and autoCurate). Defaults to true."
+      },
+      "toolTimeoutSec": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 90,
+        "description": "Optional hard timeout in seconds for brv_query / brv_curate tool executions (always kept below Studio's 120s tool limit)."
+      }
+    }
+  }
+}

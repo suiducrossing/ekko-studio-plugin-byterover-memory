@@ -1,0 +1,25 @@
+{
+  "name": "studio-plugin-byterover-memory",
+  "version": "2.2.0",
+  "type": "module",
+  "private": false,
+  "description": "Cross-agent ByteRover (brv) memory bridge and visual control console for Ekko Studio.",
+  "license": "MIT",
+  "author": {
+    "name": "suiducrossing",
+    "url": "https://github.com/suiducrossing"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/suiducrossing/ekko-studio-plugin-byterover-memory.git"
+  },
+  "scripts": {
+    "dev": "ekko-studio plugins dev .",
+    "harness:check": "node scripts/plugin-harness.mjs check",
+    "test": "node --test tests/*.test.mjs",
+    "prepack": "npm run harness:check && npm test && npm run build --if-present && npm run harness:check"
+  },
+  "devDependencies": {
+    "@ekko-studio/plugin-sdk": "file:./sdk"
+  }
+}
